@@ -5335,7 +5335,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			hw.over = &refusalHandover{proto: from, seq: -1}
 		}
 		// the reasoning's hold, above, once the handover is known
-		hw.thinkingShown = !s.holdsThinking(c, hw.over != nil) || refusedLast
+		// Once the refusal retries are spent, no other candidate will
+		// answer a refusal. Its reasoning can go through as it comes (#4539).
+		hw.thinkingShown = refusedLast || !refusalAsksAgain(refusals+1) || !s.holdsThinking(c, hw.over != nil)
 		report := cacheReport
 		if c.p.Account == nil || c.p.Account.Agent != "claude" {
 			report = nil
