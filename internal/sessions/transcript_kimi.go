@@ -97,10 +97,7 @@ func kimiTranscript(path string, keep func([]byte) bool, add func(bool, Part) bo
 		if json.Unmarshal(b, &l) != nil {
 			return true
 		}
-		if kimiTask(path, l) {
-			l.Origin.Kind = "user"
-		}
-		for _, p := range kimiParts(l, names) {
+		for _, p := range kimiParts(path, l, names) {
 			if !add(p.Role != "assistant", p) {
 				return false
 			}
@@ -120,17 +117,23 @@ func kimiTask(path string, l kimiLine) bool {
 }
 
 // kimiParts are what one line of a wire file said.
-func kimiParts(l kimiLine, names map[string]string) []Part {
+func kimiParts(path string, l kimiLine, names map[string]string) []Part {
 	switch l.Type {
 	case "turn.prompt", "turn.steer":
+		task := kimiTask(path, l)
 		var parts []Part
 		for _, p := range l.Input {
 			if p.Type != "text" {
 				continue
 			}
-			if l.Origin.Kind == "user" {
+			switch {
+			case task:
+				// An explore task can start with <git-context .../>. The
+				// trigger already tells us the whole message is the task.
+				parts = append(parts, Part{Role: "user", Kind: "text", Text: p.Text})
+			case l.Origin.Kind == "user":
 				parts = append(parts, textPart("user", p.Text))
-			} else {
+			default:
 				// a skill's activation, a background task's news: folded
 				parts = append(parts, Part{Role: "user", Kind: "context", Text: p.Text})
 			}

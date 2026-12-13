@@ -206,8 +206,8 @@ func TestKimiSubagentTask(t *testing.T) {
 	agents := filepath.Dir(filepath.Dir(s.Subagents[0].Path))
 	writeFile(t, filepath.Join(agents, "agent-1", "wire.jsonl"), strings.Join([]string{
 		`{"type":"metadata","protocol_version":"1.5","created_at":1781503100000}`,
-		`{"type":"turn.prompt","agentId":"agent-1","input":[{"type":"text","text":"Map every caller of the physics step"}],"origin":{"kind":"system_trigger","name":"subagent"},"promptId":"p1","turnId":0,"time":1781503100010}`,
-		`{"type":"context.append_message","agentId":"agent-1","message":{"role":"user","content":[{"type":"text","text":"Map every caller of the physics step"}],"toolCalls":[],"origin":{"kind":"system_trigger","name":"subagent"}},"time":1781503100010}`,
+		`{"type":"turn.prompt","agentId":"agent-1","input":[{"type":"text","text":"<git-context status=\"unavailable\" reason=\"not-a-repo\"/>\nMap every caller of the physics step"}],"origin":{"kind":"system_trigger","name":"subagent"},"promptId":"p1","turnId":0,"time":1781503100010}`,
+		`{"type":"context.append_message","agentId":"agent-1","message":{"role":"user","content":[{"type":"text","text":"<git-context status=\"unavailable\" reason=\"not-a-repo\"/>\nMap every caller of the physics step"}],"toolCalls":[],"origin":{"kind":"system_trigger","name":"subagent"}},"time":1781503100010}`,
 		`{"type":"context.append_loop_event","agentId":"agent-1","event":{"type":"content.part","uuid":"u1","turnId":"0","step":1,"stepUuid":"s1","part":{"type":"text","text":"Three callers."}},"time":1781503100500}`,
 		`{"type":"turn.prompt","agentId":"agent-1","input":[{"type":"text","text":"a background task finished"}],"origin":{"kind":"system_trigger","name":"background_task"},"promptId":"p2","turnId":1,"time":1781503100600}`,
 	}, "\n")+"\n")
@@ -228,7 +228,7 @@ func TestKimiSubagentTask(t *testing.T) {
 	for _, p := range tr.Parts {
 		got = append(got, p.Role+"/"+p.Kind+"|"+p.Text)
 	}
-	want := "user/text|Map every caller of the physics step,assistant/text|Three callers.,user/context|a background task finished"
+	want := "user/text|<git-context status=\"unavailable\" reason=\"not-a-repo\"/>\nMap every caller of the physics step,assistant/text|Three callers.,user/context|a background task finished"
 	if strings.Join(got, ",") != want {
 		t.Fatalf("subagent transcript %q, want %q", got, want)
 	}
