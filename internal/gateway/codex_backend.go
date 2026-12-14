@@ -4414,7 +4414,8 @@ func (s *Server) codexCompact(w http.ResponseWriter, r *http.Request, body []byt
 	if late() {
 		local = lateSummary()
 		rec, res, err = &recorder{header: http.Header{}, status: 200}, compactResult{}, nil
-	} else if first := rec.status; lacksEndpoint(first) || itemNotFound(rec) || inputKindRefused(rec, err) || roleRefused(rec, err) || protectionRefused(first, rec.body.Bytes()) ||
+	} else if first := rec.status; lacksEndpoint(first) || itemNotFound(rec) || inputKindRefused(rec, err) || commandCodeCompactRefused(rec, body) ||
+		roleRefused(rec, err) || protectionRefused(first, rec.body.Bytes()) ||
 		summaryTooLarge(rec) || err != nil && protectionWords.MatchString(err.Error()) {
 		who, msg := compactFailure(body, rec)
 		if err != nil {
@@ -4680,6 +4681,48 @@ func summaryTooLarge(rec *recorder) bool {
 func itemNotFound(rec *recorder) bool {
 	b := rec.body.Bytes()
 	return rec.status == http.StatusBadRequest && unreadableItem.Match(b) && bodyHas(bytes.ToLower(b), "not found")
+}
+
+// Command Code also refused an agent_message or item_reference with
+// just the parameter in its message (#5181). The same text in ordinary
+// messages went through. Try that only for a summary, and only if
+// there's something to summarise besides the prompt itself.
+func commandCodeCompactRefused(rec *recorder, body []byte) bool {
+	if rec.status != http.StatusBadRequest {
+		return false
+	}
+	const refusal = "Command Code: The provider rejected this request (type: invalid_request_error, param: input)."
+	e := topGet(rec.body.Bytes(), "error")
+	msg := e.Get("message").String()
+	// upstreamTold appends the status at each hop through magpie.
+	for strings.HasSuffix(msg, " (HTTP 400)") {
+		msg = strings.TrimSuffix(msg, " (HTTP 400)")
+	}
+	if msg != refusal && !strings.HasSuffix(msg, ": "+refusal) {
+		return false
+	}
+	if e.Get("type").String() != "invalid_request_error" || e.Get("code").String() != "" {
+		return false
+	}
+	if param := e.Get("param").String(); param != "" && param != "input" {
+		return false
+	}
+	_, items := compactItems(body)
+	var extended, text bool
+	for _, it := range items {
+		switch it["type"] {
+		case "agent_message", "item_reference":
+			extended = true
+		}
+		if !text {
+			_, s := itemText(it)
+			text = s != codexCompactPrompt && strings.TrimSpace(s) != ""
+		}
+		if extended && text {
+			return true
+		}
+	}
+	return false
 }
 
 // inputKindRefused is a summary request turned away for a kind of item in
