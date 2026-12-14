@@ -1015,9 +1015,9 @@ func vendorSaid(b []byte, status string) string {
 	return status + ": " + msg
 }
 
-// planKeyWindows asks the vendor for the plan key is on and its windows:
-// a Zhipu or Z.ai key with no plan of its own is a team's, whose windows
-// are asked with type=2 (zcode_team.go), and team says so.
+// planKeyWindows asks the vendor for the plan and its windows. A Zhipu
+// or Z.ai member can have a plan of their own as well as a team seat.
+// Ask a team the user named first (#3442), otherwise the member's plan.
 func planKeyWindows(ctx context.Context, p Provider, src planQuotaSource, key string) (plan string, ws []QuotaWindow, team bool, err error) {
 	if hostOf(src.url) == "api.commandcode.ai" {
 		plan, ws, err = cmdKeyWindows(ctx, src, key)
@@ -1027,9 +1027,17 @@ func planKeyWindows(ctx context.Context, p Provider, src planQuotaSource, key st
 		plan, ws, err = mistralKeyWindows(ctx, src, key)
 		return plan, ws, false, err
 	}
+	zhipu := strings.HasSuffix(src.url, "/api/monitor/usage/quota/limit")
+	t := p.ZhipuTeam.normal()
+	teamFirst := zhipu && t != nil && t.Org != "" && t.Project != ""
+	if teamFirst {
+		if name, windows, e := zhipuKeyTeamWindows(ctx, src.url, key, t); e == nil && len(windows) > 0 {
+			return name, windows, true, nil
+		}
+	}
 	plan, ws, err = planWindows(ctx, src, key)
-	// a key refused is refused as a team's too
-	if zhipu := strings.HasSuffix(src.url, "/api/monitor/usage/quota/limit"); zhipu && (err != nil || len(ws) == 0) && !zhipuKeyRefusedErr(err) {
+	// Don't ask a named team twice or try a refused personal key as a team's.
+	if zhipu && !teamFirst && (err != nil || len(ws) == 0) && !zhipuKeyRefusedErr(err) {
 		tplan, tws, terr := zhipuKeyTeamWindows(ctx, src.url, key, p.ZhipuTeam)
 		if terr == nil && len(tws) > 0 {
 			return tplan, tws, true, nil
@@ -1039,7 +1047,7 @@ func planKeyWindows(ctx context.Context, p Provider, src planQuotaSource, key st
 			// be told: unknown, not "no plan" (#10141)
 			err = u.after(err)
 		}
-	} else if zhipu && err == nil {
+	} else if zhipu && err == nil && len(ws) > 0 {
 		// a person's plan's booster packs; a team's plan has none
 		// (credits-pack: "团队套餐暂不支持购买加油包")
 		ws = withZhipuBooster(ctx, src.url, key, ws)
